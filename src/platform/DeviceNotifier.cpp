@@ -14,8 +14,18 @@ DeviceNotifier::DeviceNotifier(Listener *listener) : listener_(listener)
     wc.lpszClassName = kClass;
     RegisterClassW(&wc);
 
-    hwnd_ = CreateWindowExW(0, kClass, L"", WS_POPUP, 0, 0, 0, 0,
-                            nullptr, nullptr, wc.hInstance, this);
+    hwnd_ = CreateWindowExW
+    (
+        0, 
+        kClass, 
+        L"", 
+        WS_POPUP, 
+        0, 0, 0, 0,
+        nullptr, nullptr, 
+        wc.hInstance, 
+        this
+    );
+
     if (!hwnd_) qWarning() << "ERROR: cannot create device notification window" << GetLastError();
 }
 

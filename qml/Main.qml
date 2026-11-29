@@ -17,7 +17,6 @@ ApplicationWindow
     height: 450
     minimumWidth: 500
     minimumHeight: 190
-    visible: true
     title: "tagka"
     color: "transparent"
 
@@ -25,7 +24,19 @@ ApplicationWindow
         | Qt.WindowTitleHint
         | Qt.WindowSystemMenuHint
         | Qt.WindowMinimizeButtonHint
+        | Qt.WindowMaximizeButtonHint
         | Qt.FramelessWindowHint
+
+    readonly property bool maximized: visibility === Window.Maximized
+    property bool nativeFrame: false
+
+    System { id: system }
+
+    Component.onCompleted:
+    {
+        nativeFrame = system.enableNativeWindowFrame(win)
+        show()
+    }
 
     property string editingPath: ""
     property string editingName: ""
@@ -173,12 +184,12 @@ ApplicationWindow
         editingName = ""
     }
     
-    Item 
+    Item
     {
         id: content
 
-        property int r: 8
-        property int frame: 4
+        property int r: win.maximized ? 0 : 8
+        property int frame: win.maximized ? 0 : 4
         property string tagText: tag_panel.tagInput.text
 
         anchors.fill: parent
@@ -186,9 +197,16 @@ ApplicationWindow
         layer.enabled: true
         layer.smooth: true
 
+        MouseArea
+        {
+            anchors.fill: parent
+            onClicked: file_panel.clearSelection()
+        }
+
         Rectangle 
         {
             anchors.fill: parent
+            visible: content.frame > 0
             radius: content.r
             color: Qt.alpha(Theme.borderColor, 0.4)
         }
@@ -222,8 +240,10 @@ ApplicationWindow
                 corner_radius: content.r - content.frame
                 title_text: win.title
                 move_target: win
+                maximized: win.maximized
 
                 onMinimizeClicked: win.showMinimized()
+                onMaximizeClicked: system.toggleWindowMaximized(win, win.nativeFrame)
                 onCloseClicked: win.close() 
             }
 
@@ -234,16 +254,25 @@ ApplicationWindow
                 anchors.topMargin: top_bar.height
                 anchors.bottomMargin: bottom_bar.height
 
-                RowLayout 
+                Item
                 {
-                    spacing: 2
+                    id: panels
+
+                    property real tagWidth: 320
+                    readonly property int minTagWidth: 250
+                    readonly property int minFileWidth: 160
+                    readonly property int gap: 2
+                    readonly property int fileRightMargin: 6
+                    readonly property real maxTagWidth: Math.max(minTagWidth,
+                        width - panelDivider.width - 2 * gap - minFileWidth - fileRightMargin)
+
                     Layout.fillWidth: true
                     Layout.fillHeight: true
 
-                    System { id: system }
                     RequestProcessor
                     {
                         id: search
+                        storage: Storage
                         onErrorOccurred: (message, critical) =>
                         {
                             file_find_error_dialog.message = message
@@ -261,6 +290,20 @@ ApplicationWindow
 
                     Connections
                     {
+                        target: FileMonitor
+                        function onFilePathChanged() { search.refreshPendingSearch() }
+                        function onFileDeleted() { search.refreshPendingSearch() }
+                    }
+
+                    Connections
+                    {
+                        target: TagList
+                        function onTagsAssigned() { search.refreshPendingSearch() }
+                        function onRowsRemoved() { search.refreshPendingSearch() }
+                    }
+
+                    Connections
+                    {
                         target: search.paths
                         function onShowHiddenChanged()
                         {
@@ -274,6 +317,9 @@ ApplicationWindow
                     {
                         id: tag_panel
 
+                        anchors { left: parent.left; top: parent.top; bottom: parent.bottom }
+                        width: Math.min(panels.tagWidth, panels.maxTagWidth)
+
                         search: search;
                         thingModel: TagList
                         dragOverlay: drag_overlay
@@ -285,17 +331,73 @@ ApplicationWindow
                         onTaggingConfirmed: file_panel.clearSelection() 
                     }
 
+                    MouseArea
+                    {
+                        id: panelDivider
+
+                        width: 10
+                        anchors {
+                            left: tag_panel.right
+                            leftMargin: panels.gap
+                            top: parent.top
+                            bottom: parent.bottom
+                            topMargin: 12
+                            bottomMargin: 12
+                        }
+                        hoverEnabled: true
+
+                        property real pressOffset: 0
+                        property bool hoverHighlight: false
+                        readonly property bool highlighted: pressed || hoverHighlight
+
+                        onEntered: highlightDelay.restart()
+                        onExited: {
+                            highlightDelay.stop()
+                            hoverHighlight = false
+                        }
+
+                        Timer
+                        {
+                            id: highlightDelay
+                            interval: 400
+                            onTriggered: panelDivider.hoverHighlight = panelDivider.containsMouse
+                        }
+
+                        onPressed: mouse => {
+                            pressOffset = mapToItem(panels, mouse.x, mouse.y).x - tag_panel.width
+                        }
+                        onPositionChanged: mouse => {
+                            if (pressed)
+                            {
+                                const width = mapToItem(panels, mouse.x, mouse.y).x - pressOffset
+                                panels.tagWidth = Math.round(Math.max(panels.minTagWidth,
+                                    Math.min(width, panels.maxTagWidth)))
+                            }
+                        }
+
+                        Rectangle
+                        {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            height: parent.height
+                            width: panelDivider.highlighted ? 3 : 1
+                            radius: width / 2
+                            color: panelDivider.highlighted
+                                ? Theme.accentColor : Theme.borderColor
+                        }
+                    }
+
                     FilePanel
                     {
                         id: file_panel
 
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        Layout.minimumWidth: 120
-                        Layout.topMargin: 12
-                        Layout.bottomMargin: 12
-                        Layout.rightMargin: 6
-                        Layout.leftMargin: 6
+                        anchors {
+                            left: panelDivider.right
+                            leftMargin: panels.gap
+                            right: parent.right
+                            rightMargin: panels.fileRightMargin
+                            top: panelDivider.top
+                            bottom: panelDivider.bottom
+                        }
 
                         tagModel: TagList
 
@@ -304,6 +406,7 @@ ApplicationWindow
                         editingName: win.editingName
 
                         files: search.files
+                        searching: search.searching
                         tagQuery: search.tags
                         onOpenFileRequested: (path) => system.openFile(path, win)
                         onOpenWithRequested: (path) => system.openWith(path, win)
@@ -373,7 +476,7 @@ ApplicationWindow
         z: 1000
     }
 
-    readonly property int resizeMargin: 6
+    readonly property int resizeMargin: maximized ? 0 : 6
     MouseArea {
         height: win.resizeMargin
         anchors { left: parent.left; right: parent.right; top: parent.top }

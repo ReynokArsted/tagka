@@ -10,6 +10,9 @@ Item
     property int buttonHeight: 28
     property bool showBorder: true
     property bool pressed: false
+    property bool showBackground: true
+    readonly property color backgroundColor: showBackground
+        ? (pressed ? Theme.fieldBackground : Theme.backgroundColor) : "transparent"
     readonly property bool hovered: mouse_area.containsMouse
 
     signal clicked()
@@ -25,7 +28,7 @@ Item
         radius: 4
         border.width: button.showBorder ? 1 : 0
         border.color: Theme.borderColor
-        color: button.pressed ? Theme.fieldBackground : Theme.backgroundColor
+        color: button.backgroundColor
     }
 
     Text 

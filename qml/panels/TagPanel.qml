@@ -7,32 +7,26 @@ ColumnLayout
 {
     id: tag_panel
 
-    Layout.preferredWidth: 320
-    Layout.minimumWidth: 320
-    Layout.maximumWidth: 320
-    Layout.fillHeight: true
-    clip: true
+    signal settingsClicked()
+    signal helpClicked()
+    signal taggingCancelled()
+    signal folderChanged(string path)
+    signal taggingConfirmed()
 
     property var search    
     property var thingModel
     property var dragOverlay
     property bool addTagHighlight: false
     property Window tpparentWin: null
-
-    property alias tagInput: search_line.tagInput
-    property alias pathText: search_line.text
-
     property bool tagSelectMode: false
     property var selectedTagIds: []
     property var tagTargetPaths: []
 
-    signal settingsClicked()
-    signal helpClicked()
-    signal taggingCancelled()
-    signal thingAdded(string path)
-    signal folderChanged(string path)
+    property alias tagInput: search_line.tagInput
+    property alias pathText: search_line.text
 
-    signal taggingConfirmed()
+    Layout.fillHeight: true
+    clip: true
 
     function startTagging(paths, name) 
     {
@@ -93,12 +87,21 @@ ColumnLayout
             return
         }
 
-        if (tagInput.text.indexOf(name) === -1)
+        if (tagInput.activeFocus)
+        {
+            const pos = tagInput.cursorPosition
+            const before = tagInput.text.slice(0, pos)
+            const after = tagInput.text.slice(pos)
+            const sepBefore = before.length > 0 && !before.endsWith(" ") ? " " : ""
+            const sepAfter = after.length > 0 && !after.startsWith(" ") ? " " : ""
+            tagInput.insert(pos, sepBefore + name + sepAfter)
+        }
+        else
         {
             const sep = tagInput.text.length > 0 && !tagInput.text.endsWith(" ") ? " " : ""
             tagInput.text += sep + name
-            search.doRequest(tagInput.text)
         }
+        search.doRequest(tagInput.text)
     }
 
     function handleTagFilesRequested(id, name)
@@ -109,7 +112,7 @@ ColumnLayout
 
     function handleTagDeleteRequested(id, name)
     {
-        const ok = thingModel.removeThing(id)
+        const ok = thingModel.removeTag(id)
         if (!ok) console.warn("ERROR: removing tag:", name)
         else removeTagFromSelection(id)
     }

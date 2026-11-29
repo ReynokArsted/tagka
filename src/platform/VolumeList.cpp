@@ -1,4 +1,4 @@
-#include "VolumeRegistry.h"
+#include "VolumeList.h"
 
 #include <QDateTime>
 #include <QDebug>
@@ -21,7 +21,7 @@ namespace
     }
 }
 
-VolumeRegistry::VolumeRegistry(Storage *db) : db_(db), notifier_(this)
+VolumeList::VolumeList(Storage *db) : db_(db), notifier_(this)
 {
     for (const auto &v : db_->volumes())
     {
@@ -35,7 +35,7 @@ VolumeRegistry::VolumeRegistry(Storage *db) : db_(db), notifier_(this)
     }
 }
 
-VolumeRegistry::~VolumeRegistry()
+VolumeList::~VolumeList()
 {
     for (auto &vol : volumes_)
     {
@@ -55,19 +55,19 @@ VolumeRegistry::~VolumeRegistry()
     }
 }
 
-void VolumeRegistry::attach(VolumeInfo &v)
+void VolumeList::attach(VolumeInfo &v)
 {
     if (!v.notify && System::isValidHandle(v.handle))
         v.notify = notifier_.subscribe(v.handle);
 }
 
-void VolumeRegistry::detach(VolumeInfo &v)
+void VolumeList::detach(VolumeInfo &v)
 {
     notifier_.unsubscribe(v.notify);
     v.notify = nullptr;
 }
 
-void VolumeRegistry::onReleaseRequested(HDEVNOTIFY notify)
+void VolumeList::onReleaseRequested(HDEVNOTIFY notify)
 {
     QMutexLocker lock(&mutex_);
     for (VolumeInfo &v : volumes_)
@@ -84,7 +84,7 @@ void VolumeRegistry::onReleaseRequested(HDEVNOTIFY notify)
     }
 }
 
-QList<int> VolumeRegistry::refresh()
+QList<int> VolumeList::refresh()
 {
     const QStringList mounted = System::mountedNtfsVolumes();
 
@@ -117,7 +117,7 @@ QList<int> VolumeRegistry::refresh()
     return appeared;
 }
 
-int VolumeRegistry::registerLocked(const QString &guid)
+int VolumeList::registerLocked(const QString &guid)
 {
     int id = idByGuid(guid);
     if (id == 0)
@@ -140,7 +140,7 @@ int VolumeRegistry::registerLocked(const QString &guid)
     return id;
 }
 
-bool VolumeRegistry::reopenLocked(VolumeInfo &v)
+bool VolumeList::reopenLocked(VolumeInfo &v)
 {
     const bool needsOpen = !System::isValidHandle(v.handle);
     const bool cooling = v.releasedAt && QDateTime::currentMSecsSinceEpoch() - v.releasedAt < 10'000;
@@ -167,7 +167,7 @@ bool VolumeRegistry::reopenLocked(VolumeInfo &v)
     return opened;
 }
 
-int VolumeRegistry::idByGuid(const QString &guidPath) const
+int VolumeList::idByGuid(const QString &guidPath) const
 {
     QMutexLocker lock(&mutex_);
     const QString want = normalizeGuid(guidPath);
@@ -181,14 +181,14 @@ int VolumeRegistry::idByGuid(const QString &guidPath) const
     return result;
 }
 
-HANDLE VolumeRegistry::handleOf(int id) const
+HANDLE VolumeList::handleOf(int id) const
 {
     QMutexLocker lock(&mutex_);
     const auto it = volumes_.constFind(id);
     return it == volumes_.constEnd() ? INVALID_HANDLE_VALUE : it->handle;
 }
 
-QList<VolumeRef> VolumeRegistry::refs() const
+QList<VolumeRef> VolumeList::refs() const
 {
     QMutexLocker lock(&mutex_);
     QList<VolumeRef> result;
@@ -197,7 +197,7 @@ QList<VolumeRef> VolumeRegistry::refs() const
     return result;
 }
 
-QList<QPair<int, qint64>> VolumeRegistry::positions() const
+QList<QPair<int, qint64>> VolumeList::positions() const
 {
     QMutexLocker lock(&mutex_);
     QList<QPair<int, qint64>> result;
@@ -207,7 +207,7 @@ QList<QPair<int, qint64>> VolumeRegistry::positions() const
     return result;
 }
 
-void VolumeRegistry::save()
+void VolumeList::save()
 {
     QMutexLocker lock(&mutex_);
     for (const VolumeInfo &vol : std::as_const(volumes_))

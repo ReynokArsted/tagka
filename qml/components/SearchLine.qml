@@ -12,18 +12,6 @@ RowLayout
     property alias tagInput: input
 
     signal folderChanged(string path)
-    signal candidatesChangedExternally(var candidates)
-
-    Connections 
-    {
-        target: search_panel.search.paths
-        function onCandidatesChanged() 
-        {
-            const c = search_panel.search.paths.candidates
-            if (c.length > 0)
-                search_panel.candidatesChangedExternally(c)
-        }
-    }
 
     Rectangle 
     {
@@ -60,25 +48,21 @@ RowLayout
             font.pixelSize: 16
             clip: true
 
-            onTextChanged: 
+            onTextEdited:
             {
                 if (search_panel.search)
-                    search_panel.search.paths.updateCandidates(text)
+                    search_panel.search.updateCandidates(text)
             }
 
             onActiveFocusChanged: 
             {
-                if (activeFocus && search_panel.search.paths)
-                    search_panel.search.paths.updateCandidates(text)
+                if (activeFocus && search_panel.search && !search_panel.search.searching)
+                    search_panel.search.updateCandidates(text)
             }
 
-            onAccepted: 
+            onAccepted:
             {
-                const m = search_panel.search
-                if (m && m.paths.candidates.length > 0) 
-                    text = m.paths.acceptFirstCandidate(text)
-                else
-                    search_panel.folderChanged(text)
+                search_panel.folderChanged(text)
             }
 
             Keys.onPressed: function(event) 
@@ -87,13 +71,16 @@ RowLayout
                 {
                     event.accepted = true
                     if (search_panel.search.paths)
+                    {
                         text = search_panel.search.paths.completePrefix(text)
+                        search_panel.search.updateCandidates(text)
+                    }
                 } 
                 else if (event.key === Qt.Key_Escape) 
                 {
                     event.accepted = true
-                    if (search_panel.search.paths)
-                        search_panel.search.paths.clearCandidates()
+                    if (search_panel.search)
+                        search_panel.search.clearCandidates()
                 }
             }
         }
@@ -101,7 +88,7 @@ RowLayout
 
     ThemedButton 
     {
-        text: qsTr("..")
+        text: ".."
         Layout.preferredWidth: 40
         Layout.preferredHeight: 40
 
@@ -113,18 +100,26 @@ RowLayout
             const p = search_panel.search.paths.parentOf(input.text)
             if (p !== "")
             {
-                search_panel.search.doRequest(p)
                 input.text = p.endsWith("/") ? p : p + "/"
+                search_panel.search.doRequest(p)
             }
         }
     }
-    ThemedButton 
+    ThemedButton
     {
-        text: qsTr("+")
+        text: "+"
         Layout.preferredWidth: 40
         Layout.preferredHeight: 40
 
-        onClicked: TagList.addThing(input.text)
+        readonly property bool validTagName: input.text.startsWith("#")
+            && input.text.trim().length > 1
+            && input.text.indexOf("#", 1) === -1
+            && !/\s/.test(input.text.trim())
+
+        enabled: validTagName && TagList.names.indexOf(input.text.trim()) === -1
+        opacity: enabled ? 1.0 : 0.5
+
+        onClicked: TagList.addTag(input.text.trim().slice(1))
     }
 
     ThemedButton 
@@ -143,7 +138,7 @@ RowLayout
     ThemedButton 
     {
         visible: parentWin.tagSelectMode
-        text: qsTr("X")
+        text: "X"
         Layout.preferredWidth: 40
         Layout.preferredHeight: 40
 

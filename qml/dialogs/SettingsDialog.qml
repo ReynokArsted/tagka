@@ -66,6 +66,7 @@ Dialog
             values[items[i].key] = draft[i] === true
 
         setValues(values)
+        values.english = Translator.language === "en"
         if (!Storage.setUserSettings(values))
             console.warn("ERROR: cannot save user settings")
         applyClicked()
