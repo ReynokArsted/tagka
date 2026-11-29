@@ -318,7 +318,7 @@ QVector<QSet<QString>> evaluate
 TagsProcessor::TagsProcessor(Storage *db, QObject *parent)
     : QObject(parent), m_db(db) {}
 
-std::optional<QVector<File>> TagsProcessor::getFilesByExpression(const QString &expression)
+std::optional<QVector<File>> TagsProcessor::getFilesByTags(const QString &expression)
 {
     const QVector<File> empty;
     auto fail = [&](const QString &message, bool critical = false)
@@ -355,7 +355,7 @@ std::optional<QVector<File>> TagsProcessor::getFilesByExpression(const QString &
     const QVector<QSet<QString>> results = evaluate(temp_list, operations_list, load, ok);
     if (dbFailed)
     {
-        emit errorOccurred("Ошибка чтения базы данных", true);
+        emit errorOccurred(tr("Ошибка чтения базы данных"), true);
         return std::nullopt;
     }
     if (!ok)
@@ -370,7 +370,7 @@ std::optional<QVector<File>> TagsProcessor::getFilesByExpression(const QString &
                 const auto files = m_db->filesForTag(tok.mid(1));
                 if (!files)
                 {
-                    emit errorOccurred("Ошибка чтения базы данных", true);
+                    emit errorOccurred(tr("Ошибка чтения базы данных"), true);
                     return std::nullopt;
                 }
                 found = *files;

@@ -20,7 +20,7 @@ class TagsProcessor : public QObject
 public:
     explicit TagsProcessor(Storage *db, QObject *parent = nullptr);
 
-    std::optional<QVector<File>> getFilesByExpression(const QString &expression);
+    std::optional<QVector<File>> getFilesByTags(const QString &expression);
     Q_INVOKABLE QSet<int> tagIdsForFile(const QList<QString> &paths) const;
 
 signals:

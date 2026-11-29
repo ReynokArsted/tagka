@@ -15,8 +15,8 @@
 #include "MoveResolver.h"
 #include "Storage.h"
 #include "System.h"
-#include "VolumeRegistry.h"
-#include "WatchList.h"
+#include "VolumeList.h"
+#include "WatchedFileList.h"
 
 using JournalPositions = QList<QPair<int, qint64>>;
 Q_DECLARE_METATYPE(JournalPositions)
@@ -24,6 +24,13 @@ Q_DECLARE_METATYPE(JournalPositions)
 class FileMonitor : public QThread
 {
     Q_OBJECT
+signals:
+    void fileDeleted(const QString &path, const QByteArray &systemId);
+    void filePathChanged(const QString &oldPath, const QString &newPath);
+public slots:
+    void onNewFileAdded(const QString &path);
+    void storePathChange(int volumeId, const QByteArray &systemId, const QString &shown, const QString &newPath);
+    void storeJournalPositions(const JournalPositions &positions);
 public:
     explicit FileMonitor(Storage *db, QObject *parent = nullptr);
     ~FileMonitor() override;
@@ -34,20 +41,9 @@ public:
 
     MoveResolver *moveChoice() { return &resolver_; }
 
-public slots:
-    void onNewFileAdded(const QString &path);
-
-signals:
-    void fileDeleted(const QString &path, const QByteArray &systemId);
-    void filePathChanged(const QString &oldPath, const QString &newPath);
-
 protected:
     void run() override;
     void timerEvent(QTimerEvent *event) override;
-
-private slots:
-    void storePathChange(int volumeId, const QByteArray &systemId, const QString &shown, const QString &newPath);
-    void storeJournalPositions(const JournalPositions &positions);
 
 private:
     void processEvent(int volumeId, const System::UsnEvent &e);
@@ -60,8 +56,8 @@ private:
     void refreshVolumes();
 
     Storage *db_;
-    VolumeRegistry volumes_;
-    WatchList watched_;
+    VolumeList volumes_;
+    WatchedFileList watched_;
     QThreadPool pool_;
     std::atomic<bool> stopping_{false};
     FileHasher hasher_;

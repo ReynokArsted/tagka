@@ -2,6 +2,7 @@
 
 #include <QAbstractListModel>
 #include <QString>
+#include <QStringList>
 #include <QVector>
 #include <QtQml/qqmlregistration.h>
 #include <QDir>
@@ -13,7 +14,6 @@ class FileList: public QAbstractListModel
 {
     Q_OBJECT
     QML_ANONYMOUS
-    Q_PROPERTY(int count READ count NOTIFY countChanged)
 
 public:
     enum Roles
@@ -28,13 +28,10 @@ public:
     int rowCount(const QModelIndex &parent = QModelIndex()) const override;
     QVariant data(const QModelIndex &index, int role) const override;
     QHash<int, QByteArray> roleNames() const override;
-    int count() const { return m_entries.size(); }
     void setEntries(QVector<File> entries);
     Q_INVOKABLE void renamePath(const QString &oldPath, const QString &newPath);
     Q_INVOKABLE void removePath(const QString &path);
-
-signals:
-    void countChanged();
+    Q_INVOKABLE bool hasDirectory(const QStringList &paths) const;
 
 private:
     QVector<File> m_entries;

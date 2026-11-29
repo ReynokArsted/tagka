@@ -23,6 +23,9 @@ public:
 
     Q_INVOKABLE void openWith(const QString &filePath, QQuickWindow *window);
     Q_INVOKABLE void openFile(const QString &filePath, QQuickWindow *window);
+    Q_INVOKABLE void showInExplorer(const QString &filePath);
+    Q_INVOKABLE bool enableNativeWindowFrame(QQuickWindow *window) const;
+    Q_INVOKABLE void toggleWindowMaximized(QQuickWindow *window, bool nativeFrame) const;
 
     Q_INVOKABLE QString renameFile(const QString &filePath, const QString &newName);
     Q_INVOKABLE QStringList moveToTrash(const QStringList &paths);
@@ -45,7 +48,6 @@ public:
 
     static QStringList mountedNtfsVolumes();
     static bool ensureUsnJournal(HANDLE volumeHandle);
-    static HANDLE openFileForWatch(const QString &path);
     static HANDLE openFileById(HANDLE volumeHandle, const QByteArray &fileId128, DWORD access);
 
     static QByteArray fileId128ForPath(const QString &path);
@@ -54,7 +56,6 @@ public:
     static QString volumeGuidForPath(const QString &path);
 
     static qint64 fileSize(HANDLE handle);
-    static bool isDeletePending(HANDLE handle);
 
     static QByteArray sha256OfHandle(HANDLE handle, qint64 &size,
                                      const std::atomic<bool> *cancel = nullptr);

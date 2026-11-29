@@ -13,6 +13,7 @@ Rectangle
     id: root
 
     property var files: null       
+    property bool searching: false
     property var tagQuery: null   
     property var tagModel: null         
     property bool renameMode: false
@@ -48,6 +49,15 @@ Rectangle
     function clearSelection()
     {
         selectedFiles = []
+    }
+
+    onTagQueryChanged:
+    {
+        for (let i = 0; i < fileListView.count; ++i)
+        {
+            const card = fileListView.itemAtIndex(i)
+            if (card) card.refreshTagColors()
+        }
     }
 
     function openFolder(p)
@@ -99,6 +109,11 @@ Rectangle
     {
         id: single_selection_menu
 
+        width: Math.max(implicitWidth, reveal_file_item.visible
+                        ? reveal_file_item.contentItem.implicitWidth + reveal_file_item.leftPadding
+                          + reveal_file_item.rightPadding + leftPadding + rightPadding
+                        : 0)
+
         property string currentPath: ""
         property string currentName: ""
         property bool currentIsDir: false
@@ -106,6 +121,7 @@ Rectangle
         ThemedMenuItem
         {
             text: qsTr("Задать метки")
+            visible: !single_selection_menu.currentIsDir
             onTriggered:
             {
                 root.tagRequested(root.selectedFiles, single_selection_menu.currentName)
@@ -127,13 +143,18 @@ Rectangle
         ThemedMenuItem
         {
             text: qsTr("Открыть с помощью ...")
+            visible: !single_selection_menu.currentIsDir
             onTriggered:
             {
-                if (single_selection_menu.currentIsDir)
-                    root.openFolder(single_selection_menu.currentPath + "/")
-                else
-                    system.openWith(single_selection_menu.currentPath, root.Window.window)
+                system.openWith(single_selection_menu.currentPath, root.Window.window)
             }
+        }
+        ThemedMenuItem
+        {
+            id: reveal_file_item
+            text: qsTr("Показать файл в проводнике")
+            visible: !single_selection_menu.currentIsDir
+            onTriggered: system.showInExplorer(single_selection_menu.currentPath)
         }
         ThemedMenuItem
         {
@@ -150,6 +171,7 @@ Rectangle
         ThemedMenuItem
         {
             text: qsTr("Удалить все метки")
+            visible: !single_selection_menu.currentIsDir
             onTriggered: root.deleteTagsRequested([single_selection_menu.currentPath])
         }
         ThemedMenuItem
@@ -158,6 +180,7 @@ Rectangle
             onTriggered: root.deleteRequested([single_selection_menu.currentPath])
         }
     }
+
     ThemedMenu
     {
         id: multi_selection_menu
@@ -167,9 +190,10 @@ Rectangle
         ThemedMenuItem
         {
             text: qsTr("Задать метки")
+            visible: root.files && !root.files.hasDirectory(root.selectedFiles)
             onTriggered: root.tagRequested
             (
-                root.selectedFiles, 
+                root.selectedFiles,
                 multi_selection_menu.currentName
             )
         }
@@ -199,6 +223,7 @@ Rectangle
             clip: true
             spacing: 6
             model: root.files
+            enabled: !root.searching
 
             delegate: Rectangle
             {
@@ -218,7 +243,6 @@ Rectangle
                 color: Theme.backgroundColor
                 border.color: selected ? Theme.accentColor : Theme.borderColor
                 border.width: selected ? 2 : 1
-
                 scale: pressed ? 0.98 : 1.0
 
                 Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutQuad } }
@@ -390,8 +414,8 @@ Rectangle
             Rectangle
             {
                 anchors.centerIn: parent
-                visible: fileListView.count === 0
-                width: 220
+                visible: !root.searching && fileListView.count === 0
+                width: Math.min(220, parent.width)
                 height: 60
                 radius: 8
                 color: Theme.fieldBackground
@@ -408,6 +432,42 @@ Rectangle
                     wrapMode: Text.WordWrap
                     width: parent.width - 20
                 }
+            }
+        }
+    }
+
+    Rectangle
+    {
+        anchors.centerIn: parent
+        visible: root.searching
+        width: Math.min(parent.width - 16, loadingText.implicitWidth + 68)
+        height: 52
+        radius: 8
+        color: Theme.fieldBackground
+        border.color: Theme.borderColor
+        border.width: 1
+
+        RowLayout
+        {
+            anchors.fill: parent
+            anchors.margins: 8
+            spacing: 6
+
+            BusyIndicator
+            {
+                Layout.preferredWidth: 36
+                Layout.preferredHeight: 36
+                running: root.searching
+            }
+
+            Text
+            {
+                id: loadingText
+                Layout.fillWidth: true
+                text: qsTr("Поиск…")
+                color: Theme.textColor
+                elide: Text.ElideRight
+                font.pixelSize: 14
             }
         }
     }

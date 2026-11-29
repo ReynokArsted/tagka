@@ -7,6 +7,7 @@ MenuItem
     id: root
 
     implicitHeight: 32
+    height: visible ? implicitHeight : 0
 
     contentItem: Text
     {

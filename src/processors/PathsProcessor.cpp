@@ -1,26 +1,16 @@
 #include "PathsProcessor.h"
 
 #include <QDir>
+#include <QFileInfo>
 #include <QStringList>
 #include <QVariantMap>
 
 namespace {
 
-struct InputParts { QString dir; QString prefix; };
-
 QString normalizeDirPath(QString s)
 {
     s.replace(QLatin1Char('\\'), QLatin1Char('/'));
     return s;
-}
-
-InputParts splitInput(const QString &input)
-{
-    const QString norm = normalizeDirPath(input);
-    const int slash = norm.lastIndexOf(QLatin1Char('/'));
-    if (slash == -1)
-        return { QString(), norm };
-    return { norm.left(slash + 1), norm.mid(slash + 1) };
 }
 
 QString withUserSeparators(QString path, const QString &input)
@@ -46,20 +36,6 @@ QString commonPrefixOf(const QStringList &names, const QString &prefix)
     return common.size() < prefix.size() ? prefix : common;
 }
 
-struct Lookup
-{
-    InputParts parts;
-    QVector<File> found;
-};
-
-Lookup lookup(const QString &input, bool showHidden)
-{
-    Lookup l{ splitInput(input), {} };
-    if (!l.parts.dir.isEmpty())
-        l.found = File::listDir(l.parts.dir, QDir::Name, l.parts.prefix, showHidden);
-    return l;
-}
-
 }
 
 PathsProcessor::PathsProcessor(QObject *parent): QObject(parent) {}
@@ -71,23 +47,54 @@ void PathsProcessor::setShowHidden(bool show)
     emit showHiddenChanged();
 }
 
+PathsProcessor::InputParts PathsProcessor::splitInput(const QString &input)
+{
+    const QString norm = normalizeDirPath(input);
+    const int slash = norm.lastIndexOf(QLatin1Char('/'));
+    if (slash == -1)
+        return { QString(), norm };
+    return { norm.left(slash + 1), norm.mid(slash + 1) };
+}
+
+PathsProcessor::Lookup PathsProcessor::lookup(const QString &input) const
+{
+    Lookup l{ splitInput(input), {} };
+    if (!l.parts.dir.isEmpty())
+        l.found = listDir(l.parts.dir, QDir::Name, l.parts.prefix);
+    return l;
+}
+
+QVector<File> PathsProcessor::listDir
+(
+    const QString &dirPath, 
+    QDir::SortFlags sort,
+    const QString &prefix
+) const
+{
+    QVector<File> out;
+    const QDir dir(dirPath);
+    if (!dir.exists())
+        return out;
+
+    QDir::Filters filters = QDir::AllEntries | QDir::NoDotAndDotDot;
+    if (m_showHidden)
+        filters |= QDir::Hidden | QDir::System;
+
+    const QFileInfoList infos = dir.entryInfoList(filters, sort);
+    out.reserve(infos.size());
+    for (const QFileInfo &fi : infos)
+        if (prefix.isEmpty() || fi.fileName().startsWith(prefix, Qt::CaseSensitive))
+            out.push_back(File::fromInfo(fi));
+    return out;
+}
+
 std::optional<QVector<File>> PathsProcessor::getFilesByPath(const QString &path)
 {
     const QDir dir(path);
     if (!dir.exists())
         return std::nullopt;
 
-    m_folder = dir.absolutePath();
-    emit folderChanged();
-    return File::listDir(m_folder, QDir::DirsFirst | QDir::Name, QString(), m_showHidden);
-}
-
-QString PathsProcessor::parent_folder() const
-{
-    QDir dir(m_folder);
-    if (dir.cdUp())
-        return dir.absolutePath();
-    return {};
+    return listDir(dir.absolutePath(), QDir::DirsFirst | QDir::Name);
 }
 
 QString PathsProcessor::parentOf(const QString &path) const
@@ -122,14 +129,14 @@ void PathsProcessor::setCandidates(QVector<File> c)
     emit candidatesChanged();
 }
 
-void PathsProcessor::updateCandidates(const QString &input)
+QVector<File> PathsProcessor::findCandidates(const QString &input) const
 {
-    setCandidates(lookup(input, m_showHidden).found);
+    return lookup(input).found;
 }
 
 QString PathsProcessor::completePrefix(const QString &input) const
 {
-    const auto [parts, found] = lookup(input, m_showHidden);
+    const auto [parts, found] = lookup(input);
     if (found.isEmpty())
         return input;
 
@@ -144,18 +151,6 @@ QString PathsProcessor::completePrefix(const QString &input) const
 
     QString result = parts.dir + common;
     if (found.size() == 1 && found.first().isDir)
-        result += QLatin1Char('/');
-    return withUserSeparators(result, input);
-}
-
-QString PathsProcessor::acceptFirstCandidate(const QString &input) const
-{
-    const auto [parts, found] = lookup(input, m_showHidden);
-    if (found.isEmpty())
-        return input;
-
-    QString result = parts.dir + found.first().name;
-    if (found.first().isDir)
         result += QLatin1Char('/');
     return withUserSeparators(result, input);
 }

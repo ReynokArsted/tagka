@@ -33,7 +33,6 @@ void FileList::removePath(const QString &path)
         beginRemoveRows(QModelIndex(), i, i);
         m_entries.removeAt(i);
         endRemoveRows();
-        emit countChanged();
         return;
     }
 }
@@ -70,16 +69,17 @@ QHash<int, QByteArray> FileList::roleNames() const
     };
 }
 
+bool FileList::hasDirectory(const QStringList &paths) const
+{
+    for (const File &e : m_entries)
+        if (e.isDir && paths.contains(e.path)) return true;
+    return false;
+}
+
 void FileList::setEntries(QVector<File> entries)
 {
-    if (entries == m_entries) return; 
-
-    const int oldCount = m_entries.size();
-
+    if (entries == m_entries) return;
     beginResetModel();
     m_entries = std::move(entries);
     endResetModel();
-
-    if (oldCount != m_entries.size())
-        emit countChanged();
 }

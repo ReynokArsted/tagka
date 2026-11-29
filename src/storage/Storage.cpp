@@ -5,8 +5,35 @@
 
 #include "Storage.h"
 
+#include "System.h"
+
 Storage::Storage(QObject *parent)
     : QObject(parent) {}
+
+Storage::Storage(const QString &readConnectionName)
+    : m_connectionName(readConnectionName), m_ownsReadConnection(true) {}
+
+Storage::~Storage()
+{
+    if (m_ownsReadConnection)
+        QSqlDatabase::removeDatabase(m_connectionName);
+}
+
+namespace
+{
+    QString databasePath()
+    {
+        return QDir(QCoreApplication::applicationDirPath()).filePath("test.db");
+    }
+}
+
+bool Storage::openReadOnly()
+{
+    QSqlDatabase db = QSqlDatabase::addDatabase("QSQLITE", m_connectionName);
+    db.setDatabaseName(databasePath());
+    db.setConnectOptions("QSQLITE_OPEN_READONLY");
+    return db.open();
+}
 
 bool Storage::open()
 {
@@ -18,8 +45,7 @@ bool Storage::open()
 
     QSqlDatabase db = QSqlDatabase::addDatabase("QSQLITE", m_connectionName);
 
-    const QString dbPath = QDir(QCoreApplication::applicationDirPath()).filePath("test.db");
-    db.setDatabaseName(dbPath);
+    db.setDatabaseName(databasePath());
 
     if (!db.open())
     {
@@ -53,6 +79,35 @@ bool Storage::migrate()
     };
 
     QSqlQuery q;
+
+    const bool base =
+        run(q, "CREATE TABLE IF NOT EXISTS volume("
+               "id INTEGER PRIMARY KEY AUTOINCREMENT, guid TEXT NOT NULL, "
+               "last_record INTEGER NOT NULL DEFAULT 0)")
+        && run(q, "CREATE TABLE IF NOT EXISTS file("
+               "id INTEGER PRIMARY KEY AUTOINCREMENT, path TEXT NOT NULL, system_id TEXT, "
+               "volume_id INTEGER NOT NULL, size INTEGER, sha256 TEXT, state INTEGER NOT NULL DEFAULT 0)")
+        && run(q, "CREATE TABLE IF NOT EXISTS tag("
+               "id INTEGER PRIMARY KEY AUTOINCREMENT, tag_name TEXT NOT NULL, color TEXT)")
+        && run(q, "CREATE TABLE IF NOT EXISTS tag_file("
+               "tag_id INTEGER NOT NULL, file_id INTEGER NOT NULL, PRIMARY KEY(tag_id, file_id))");
+
+    const bool merged = addColumns("volume",
+           {
+               { "last_record", "ALTER TABLE volume ADD COLUMN last_record INTEGER" },
+           });
+    if (!base || !merged) return false;
+
+    const bool hasJournal =
+        run(q, "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'journal_state'") && q.next();
+    if (hasJournal)
+    {
+        if (!run(q, "UPDATE volume SET last_record = COALESCE("
+                    "(SELECT last_record FROM journal_state WHERE journal_state.volume = volume.id), 0)"))
+            return false;
+        if (!run(q, "DROP TABLE journal_state")) return false;
+    }
+
     return addColumns("file",
            {
                { "size",   "ALTER TABLE file ADD COLUMN size INTEGER" },
@@ -63,6 +118,7 @@ bool Storage::migrate()
            {
                { "color",  "ALTER TABLE tag ADD COLUMN color TEXT" },
            })
+        && run(q, "UPDATE tag SET tag_name = substr(tag_name, 2) WHERE substr(tag_name, 1, 1) = '#'")
         && run(q, "CREATE TABLE IF NOT EXISTS user_set("
                   "id INTEGER PRIMARY KEY CHECK(id = 1), "
                   "flags INTEGER NOT NULL)");
@@ -143,8 +199,10 @@ int Storage::addTag(const QString &name, const QString &color)
     const QVariant colorValue = color.isEmpty() ? QVariant(QMetaType(QMetaType::QString))
                                                 : QVariant(color);
     QSqlQuery q;
-    if (!run(q, "INSERT INTO tag(tag_name, color) VALUES(:name, :color)",
-             { {":name", name}, {":color", colorValue} }))
+    if (!run(q, "INSERT INTO tag(tag_name, color) "
+                "SELECT :name, :color WHERE NOT EXISTS ("
+                "SELECT 1 FROM tag WHERE tag_name COLLATE BINARY = :name)",
+             { {":name", name}, {":color", colorValue} }) || q.numRowsAffected() != 1)
         return -1;
     return q.lastInsertId().toInt();
 }
@@ -271,20 +329,14 @@ QSet<int> Storage::commonTagIds(const QList<QString> &paths) const
     return result;
 }
 
-std::optional<QStringList> Storage::assignTags
-(
-    const QList<QString> &paths,
-    const QSet<int> &desired,
-    const std::function<QByteArray(const QString &)> &systemId,
-    const std::function<int(const QString &)> &volumeOf
-)
+std::optional<QStringList> Storage::assignTags(const QList<QString> &paths, const QSet<int> &desired)
 {
     QStringList created;
     bool ok = beginTransaction();
     if (ok)
     {
         QSqlQuery q(database());
-        const bool done = insertMissingFiles(q, paths, created, systemId, volumeOf)
+        const bool done = insertMissingFiles(q, paths, created)
                        && syncTags(q, paths, desired);
         ok = endTransaction(done);
     }
@@ -311,12 +363,7 @@ bool Storage::removeFileTags(const QList<QString> &paths)
     return ok;
 }
 
-bool Storage::insertMissingFiles
-(
-    QSqlQuery &q, const QList<QString> &paths, QStringList &created,
-    const std::function<QByteArray(const QString &)> &systemId,
-    const std::function<int(const QString &)> &volumeOf
-) const
+bool Storage::insertMissingFiles(QSqlQuery &q, const QList<QString> &paths, QStringList &created) const
 {
     bool ok = true;
     for (auto it = paths.cbegin(); ok && it != paths.cend(); ++it)
@@ -325,8 +372,8 @@ bool Storage::insertMissingFiles
         ok = run(q, "SELECT 1 FROM file WHERE path = :path", { {":path", path} });
         if (ok && !q.next())
         {
-            const QByteArray sid = systemId(path);
-            const int vid = volumeOf(path);
+            const QByteArray sid = System::fileId128ForPath(path);
+            const int vid = volumeIdByGuid(System::volumeGuidForPath(path));
             ok = !sid.isEmpty() && vid != 0;
             if (!ok)
                 qWarning() << "ERROR: cannot get system id or volume for" << path;
@@ -426,8 +473,7 @@ QList<Storage::Volume> Storage::volumes() const
 {
     QList<Volume> result;
     QSqlQuery q;
-    if (!run(q, "SELECT v.id, v.guid, COALESCE(j.last_record, 0) FROM volume v "
-                "LEFT JOIN journal_state j ON j.volume = v.id"))
+    if (!run(q, "SELECT id, guid, COALESCE(last_record, 0) FROM volume"))
         return result;
 
     while (q.next())
@@ -457,14 +503,6 @@ int Storage::addVolume(const QString &guidPath)
 bool Storage::saveJournalState(int volumeId, qint64 usn)
 {
     QSqlQuery q;
-    if (!run(q, "UPDATE journal_state SET last_record = :usn WHERE volume = :vid",
-             { {":usn", usn}, {":vid", volumeId} }))
-        return false;
-
-    if (q.numRowsAffected() > 0)
-        return true;
-
-    return run(q, "INSERT INTO journal_state(volume, system_id, last_record) "
-                  "SELECT id, guid, :usn FROM volume WHERE id = :vid",
+    return run(q, "UPDATE volume SET last_record = :usn WHERE id = :vid",
                { {":usn", usn}, {":vid", volumeId} });
 }

@@ -28,14 +28,14 @@ struct VolumeRef
     HANDLE handle = INVALID_HANDLE_VALUE;
 };
 
-class VolumeRegistry : private DeviceNotifier::Listener
+class VolumeList : private DeviceNotifier::Listener
 {
 public:
-    explicit VolumeRegistry(Storage *db);
-    ~VolumeRegistry();
+    explicit VolumeList(Storage *db);
+    ~VolumeList();
 
-    VolumeRegistry(const VolumeRegistry &) = delete;
-    VolumeRegistry &operator=(const VolumeRegistry &) = delete;
+    VolumeList(const VolumeList &) = delete;
+    VolumeList &operator=(const VolumeList &) = delete;
 
     QList<int> refresh();
 

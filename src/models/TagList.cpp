@@ -1,7 +1,7 @@
 #include <QDebug>
+#include <QFileInfo>
 
 #include "Storage.h"
-#include "System.h"
 #include "TagList.h"
 
 TagList::TagList(Storage *db, QObject *parent)
@@ -37,7 +37,16 @@ QHash<int, QByteArray> TagList::roleNames() const
     return roles;
 }
 
-void TagList::addThing(const QString &name)
+QStringList TagList::names() const
+{
+    QStringList names;
+    names.reserve(_Tags.size());
+    for (const Tag *tag : _Tags)
+        names.append(tag->name());
+    return names;
+}
+
+void TagList::addTag(const QString &name)
 {
     const QColor color = Tag::randomColor();
     const int newId = _db->addTag(name, color.name());
@@ -50,9 +59,10 @@ void TagList::addThing(const QString &name)
     beginInsertRows(QModelIndex(), row, row);
     _Tags.append(tagItem);
     endInsertRows();
+    emit namesChanged();
 }
 
-bool TagList::removeThing(int tagId)
+bool TagList::removeTag(int tagId)
 {
     const auto it = std::find_if(_Tags.begin(), _Tags.end(),
         [tagId](Tag *t) { return t->id() == tagId; });
@@ -65,6 +75,7 @@ bool TagList::removeThing(int tagId)
     delete _Tags.at(row);
     _Tags.removeAt(row);
     endRemoveRows();
+    emit namesChanged();
 
     return true;
 }
@@ -73,19 +84,16 @@ bool TagList::assignTagsToFile(const QList<QString> &paths, const QVariantList &
 {
     if (paths.isEmpty()) return false;
 
+    for (const QString &p : paths)
+        if (QFileInfo(p).isDir()) return false;
+
     QSet<int> desired;
     for (const QVariant &tagIdVar : tagIds)
     {
         const int tagId = tagIdVar.toInt();
         if (tagId >= 0) desired.insert(tagId);
     }
-    const auto created = _db->assignTags
-    (
-        paths, 
-        desired, 
-        &System::fileId128ForPath,
-        [this](const QString &p) { return _db->volumeIdByGuid(System::volumeGuidForPath(p)); }
-    );
+    const auto created = _db->assignTags(paths, desired);
     if (!created) return false;
 
     for (const QString &path : *created)

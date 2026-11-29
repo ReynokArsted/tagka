@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QDir>
 #include <QObject>
 #include <QString>
 #include <QVariantList>
@@ -13,7 +14,6 @@ class PathsProcessor : public QObject
 {
     Q_OBJECT
     QML_ANONYMOUS
-    Q_PROPERTY(bool hasFolder READ hasFolder NOTIFY folderChanged)
     Q_PROPERTY(QVariantList candidates READ candidates NOTIFY candidatesChanged)
     Q_PROPERTY(bool showHidden READ showHidden WRITE setShowHidden NOTIFY showHiddenChanged)
 
@@ -25,27 +25,40 @@ public:
     bool showHidden() const { return m_showHidden; }
     void setShowHidden(bool show);
 
-    bool hasFolder() const { return !m_folder.isEmpty(); }
-    Q_INVOKABLE QString parent_folder() const;
     Q_INVOKABLE QString parentOf(const QString &path) const;
 
-    QVariantList candidates() const;                                 
+    QVariantList candidates() const;
     const QVector<File> &candidateEntries() const { return m_candidates; }
 
-    Q_INVOKABLE void updateCandidates(const QString &input);
-    Q_INVOKABLE void clearCandidates() { setCandidates({}); }
+    QVector<File> findCandidates(const QString &input) const;
+    void setCandidates(QVector<File> candidates);
     Q_INVOKABLE QString completePrefix(const QString &input) const;
-    Q_INVOKABLE QString acceptFirstCandidate(const QString &input) const;
 
 signals:
-    void folderChanged();
     void candidatesChanged();
     void showHiddenChanged();
 
 private:
-    void setCandidates(QVector<File> c);
+    struct InputParts
+    {
+        QString dir;
+        QString prefix;
+    };
+    struct Lookup
+    {
+        InputParts parts;
+        QVector<File> found;
+    };
+
+    static InputParts splitInput(const QString &input);
+    Lookup lookup(const QString &input) const;
+    QVector<File> listDir
+    (
+        const QString &dirPath,
+        QDir::SortFlags sort,
+        const QString &prefix = QString()
+    ) const;
 
     bool m_showHidden = false;
-    QString m_folder;
     QVector<File> m_candidates;
 };

@@ -3,12 +3,11 @@
 #include <QDebug>
 #include <QFileInfo>
 #include <QSet>
-#include <QtConcurrent>
 #include <optional>
 
 #include "System.h"
 
-MoveResolver::MoveResolver(Storage *db, VolumeRegistry &volumes, WatchList &watched, FileHasher &hasher,
+MoveResolver::MoveResolver(Storage *db, VolumeList &volumes, WatchedFileList &watched, FileHasher &hasher,
                            QThreadPool &pool, const std::atomic<bool> &stopping)
     : db_(db), volumes_(volumes), watched_(watched), hasher_(hasher), pool_(pool), stopping_(stopping)
 {
@@ -56,11 +55,13 @@ void MoveResolver::flush()
     pending_.clear();
 
     if (!batch.isEmpty())
-        QtConcurrent::run(&pool_, &MoveResolver::resolveBatch, this, batch);
+        pool_.start([this, batch]() { resolveBatch(batch); });
 }
 
 void MoveResolver::resolveBatch(const QList<WatchedFile> &batch)
 {
+    qDebug() << "-> cross-volume search started:" << batch.size() << "file(s)";
+
     QSet<QString> names;
     for (const WatchedFile &wf : batch)
         names.insert(lowerName(wf));
@@ -81,14 +82,16 @@ void MoveResolver::resolveBatch(const QList<WatchedFile> &batch)
     {
         const WatchedFile &wf = *it;
         const QString shown = wf.shownPath();
-        qDebug() << "-> file gone, searching other volumes:" << shown
+        qDebug() << "-> checking candidates on other volumes:" << shown
+                 << "source volume ID:" << wf.volumeId
                  << "size" << wf.size << "etalon hash" << (wf.sha256.isEmpty() ? "NONE" : "yes");
 
         const SearchResult r = findCandidates(wf, vols, index, cache);
         if (!stopping_)
         {
-            qDebug() << "-> search result for" << shown << ": matches" << r.matches.size()
-                     << "strong" << r.strong << "complete" << r.complete;
+            qDebug() << "-> cross-volume search result:" << shown
+                     << "source volume ID:" << wf.volumeId << "matches:" << r.matches.size()
+                     << "strong:" << r.strong << "all volumes available:" << r.complete;
 
             QMetaObject::invokeMethod
             (
@@ -164,7 +167,8 @@ void MoveResolver::probeCandidate
     {
         const QString path = System::pathByHandle(h);
         const qint64 size = System::fileSize(h);
-        qDebug() << "   candidate" << path << "size" << size << "(wanted" << wf.size << ")";
+        qDebug() << "   candidate on volume ID" << vol.id << path
+                 << "size" << size << "(wanted" << wf.size << ")";
 
         if (!path.isEmpty())
         {
@@ -174,7 +178,7 @@ void MoveResolver::probeCandidate
             }
             else if (size == wf.size)
             {
-                const QByteArray key = WatchList::key(vol.id, id);
+                const QByteArray key = WatchedFileList::key(vol.id, id);
                 QByteArray hash = cache.value(key);
                 if (hash.isEmpty())
                 {
@@ -220,8 +224,9 @@ void MoveResolver::applyResolution(const WatchedFile &wf, const QString &shown, 
 
 void MoveResolver::moveRecord(const WatchedFile &wf, const QString &shown, const Candidate &c)
 {
-    db_->replaceFile(wf.volumeId, wf.systemId,
-                     Storage::FileRecord{ c.path, c.fileId, c.volumeId });
+    if (db_->replaceFile(wf.volumeId, wf.systemId, Storage::FileRecord{ c.path, c.fileId, c.volumeId }))
+        qDebug() << "-> cross-volume move saved:" << shown << "(volume ID" << wf.volumeId << ")"
+                 << "->" << c.path << "(volume ID" << c.volumeId << ")";
 
     if (watched_.add(c.volumeId, c.fileId, c.path))
     {

@@ -28,8 +28,6 @@ qt_add_executable(appuntitled
     src/platform/MoveResolver.h
 )
 
-qt_add_translations(appuntitled TS_FILES i18n/en.ts)
-
 set_source_files_properties(qml/Theme.qml
     PROPERTIES QT_QML_SINGLETON_TYPE TRUE
 )
@@ -67,8 +65,13 @@ qt_add_qml_module(appuntitled
         src/processors/RequestProcessor.h src/processors/RequestProcessor.cpp
         src/processors/PathsProcessor.h src/processors/PathsProcessor.cpp
         src/processors/TagsProcessor.h src/processors/TagsProcessor.cpp
-        src/platform/VolumeRegistry.h src/platform/VolumeRegistry.cpp
-        src/platform/WatchList.h
+        src/platform/VolumeList.h src/platform/VolumeList.cpp
+        src/platform/WatchedFileList.h src/platform/WatchedFileList.cpp
+)
+
+qt_add_translations(appuntitled
+    TS_FILES i18n/en.ts
+    RESOURCE_PREFIX "/i18n"
 )
 
 target_include_directories(appuntitled PRIVATE
@@ -89,6 +92,7 @@ set_target_properties(appuntitled PROPERTIES
 target_link_libraries(appuntitled PRIVATE Qt6::Quick)
 target_link_libraries(appuntitled PRIVATE Qt6::Sql)
 target_link_libraries(appuntitled PRIVATE Qt6::Concurrent)
+target_link_libraries(appuntitled PRIVATE comctl32)
 
 include(GNUInstallDirs)
 install(TARGETS appuntitled

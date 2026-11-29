@@ -17,10 +17,15 @@ public:
     {
         if (lang == m_language) return;
 
-        qApp->removeTranslator(&m_translator);
-
         if (lang == "en") {
-            if (m_translator.load(":/i18n/en.qm")) qApp->installTranslator(&m_translator);
+            if (!m_translator.load(":/i18n/en.qm") || !qApp->installTranslator(&m_translator)) {
+                qWarning("Could not load the English translation");
+                return;
+            }
+        } else if (lang == "ru") {
+            qApp->removeTranslator(&m_translator);
+        } else {
+            return;
         }
 
         m_language = lang;

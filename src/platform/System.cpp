@@ -8,13 +8,41 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QGuiApplication>
+#include <QProcess>
 #include <QRegularExpression>
+#include <QSettings>
+#include <QStandardPaths>
 #include <QUrl>
 
+#include <commctrl.h>
+#include <shlobj.h>
 #include <winioctl.h>
 
 namespace
 {
+    constexpr UINT_PTR kWindowFrameSubclass = 1;
+
+    LRESULT CALLBACK nativeWindowFrame(HWND hwnd, UINT message, WPARAM wParam,
+                                      LPARAM lParam, UINT_PTR id, DWORD_PTR)
+    {
+        if (message == WM_NCCALCSIZE && wParam)
+        {
+            if (IsZoomed(hwnd))
+            {
+                auto &client = reinterpret_cast<NCCALCSIZE_PARAMS *>(lParam)->rgrc[0];
+                MONITORINFO monitor{};
+                monitor.cbSize = sizeof(monitor);
+                if (GetMonitorInfoW(MonitorFromRect(&client, MONITOR_DEFAULTTONEAREST), &monitor))
+                    IntersectRect(&client, &client, &monitor.rcWork);
+            }
+            return 0;
+        }
+        if (message == WM_NCDESTROY)
+            RemoveWindowSubclass(hwnd, nativeWindowFrame, id);
+        return DefSubclassProc(hwnd, message, wParam, lParam);
+    }
+
     std::wstring resolveExistingPath(const QString &filePath)
     {
         QString localPath = filePath;
@@ -96,6 +124,43 @@ namespace
 
 System::System(QObject *parent) : QObject(parent) {}
 
+bool System::enableNativeWindowFrame(QQuickWindow *window) const
+{
+    if (!window || QGuiApplication::platformName() != QStringLiteral("windows"))
+        return false;
+
+    const HWND hwnd = hwndOf(window);
+    if (!hwnd || !SetWindowSubclass(hwnd, nativeWindowFrame, kWindowFrameSubclass, 0))
+        return false;
+
+    const LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+    SetLastError(ERROR_SUCCESS);
+    const LONG_PTR previous = SetWindowLongPtrW(hwnd, GWL_STYLE,
+        (style & ~static_cast<LONG_PTR>(WS_POPUP)) | WS_OVERLAPPEDWINDOW);
+    const UINT flags = SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE;
+    if ((previous || GetLastError() == ERROR_SUCCESS) && SetWindowPos(hwnd, nullptr, 0, 0, 0, 0, flags))
+        return true;
+
+    RemoveWindowSubclass(hwnd, nativeWindowFrame, kWindowFrameSubclass);
+    SetWindowLongPtrW(hwnd, GWL_STYLE, style);
+    SetWindowPos(hwnd, nullptr, 0, 0, 0, 0, flags);
+    qWarning() << "Could not configure the native window frame";
+    return false;
+}
+
+void System::toggleWindowMaximized(QQuickWindow *window, bool nativeFrame) const
+{
+    if (nativeFrame)
+    {
+        const HWND hwnd = hwndOf(window);
+        SendMessageW(hwnd, WM_SYSCOMMAND, IsZoomed(hwnd) ? SC_RESTORE : SC_MAXIMIZE, 0);
+    }
+    else if (window->visibility() == QWindow::Maximized)
+        window->showNormal();
+    else
+        window->showMaximized();
+}
+
 void System::openWith(const QString &filePath, QQuickWindow *window)
 {
     const std::wstring wpath = resolveExistingPath(filePath);
@@ -119,6 +184,51 @@ void System::openFile(const QString &filePath, QQuickWindow *window)
             qWarning() << "ERROR: ShellExecuteExW (openas fallback) failed with error code" << err2;
     }
     else qWarning() << "ERROR: ShellExecuteExW (open) failed with error code" << err;
+}
+
+void System::showInExplorer(const QString &filePath)
+{
+    const std::wstring path = resolveExistingPath(filePath);
+    if (path.empty()) return;
+
+    const QSettings folderOpenCommand
+    (
+        QStringLiteral(R"(HKEY_CLASSES_ROOT\Folder\shell\open\command)"),
+        QSettings::NativeFormat
+    );
+    if (folderOpenCommand.value(".").toString().contains("Files.App.Launcher.exe", Qt::CaseInsensitive))
+    {
+        const QString argumentsPath = QString::fromStdWString(path);
+        const QDir windowsApps(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
+                              + "/Microsoft/WindowsApps");
+        for (const QString &alias : 
+            {
+                QStringLiteral("files-stable.exe"), 
+                QStringLiteral("files-preview.exe"),
+                QStringLiteral("files-dev.exe")
+            })
+        {
+            if (QProcess::startDetached(windowsApps.filePath(alias), {"-select", argumentsPath}))
+                return;
+        }
+    }
+
+    const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    if (FAILED(com))
+    {
+        qWarning() << "ERROR: CoInitializeEx failed with HRESULT" << Qt::hex << com;
+        return;
+    }
+
+    PIDLIST_ABSOLUTE item = nullptr;
+    HRESULT result = SHParseDisplayName(path.c_str(), nullptr, &item, 0, nullptr);
+    if (SUCCEEDED(result))
+        result = SHOpenFolderAndSelectItems(item, 0, nullptr, 0);
+    CoTaskMemFree(item);
+    CoUninitialize();
+
+    if (FAILED(result))
+        qWarning() << "ERROR: cannot show file in Explorer, HRESULT" << Qt::hex << result << filePath;
 }
 
 QString System::renameFile(const QString &filePath, const QString &newName)
@@ -255,11 +365,6 @@ bool System::ensureUsnJournal(HANDLE volumeHandle)
     return queryUsnJournal(volumeHandle, journal);
 }
 
-HANDLE System::openFileForWatch(const QString &path)
-{
-    return openPath(path, FILE_READ_ATTRIBUTES, FILE_FLAG_BACKUP_SEMANTICS);
-}
-
 HANDLE System::openFileById(HANDLE volumeHandle, const QByteArray &fileId128, DWORD access)
 {
     if (!isValidHandle(volumeHandle) || fileId128.size() != sizeof(FILE_ID_128))
@@ -353,13 +458,6 @@ qint64 System::fileSize(HANDLE handle)
 {
     LARGE_INTEGER li{};
     return GetFileSizeEx(handle, &li) ? li.QuadPart : -1;
-}
-
-bool System::isDeletePending(HANDLE handle)
-{
-    FILE_STANDARD_INFO info{};
-    return GetFileInformationByHandleEx(handle, FileStandardInfo, &info, sizeof(info))
-        && info.DeletePending;
 }
 
 QByteArray System::sha256OfHandle(HANDLE handle, qint64 &size, const std::atomic<bool> *cancel)

@@ -9,7 +9,6 @@
 #include <QStringList>
 #include <QString>
 #include <QVariantMap>
-#include <functional>
 #include <optional>
 
 class Storage : public QObject
@@ -50,8 +49,11 @@ public:
     };
 
     explicit Storage(QObject *parent = nullptr);
+    explicit Storage(const QString &readConnectionName);
+    ~Storage() override;
 
     bool open();
+    bool openReadOnly();
 
     QList<Tag> tags() const;
     int  addTag(const QString &name, const QString &color = QString());
@@ -66,13 +68,7 @@ public:
     std::optional<QSet<QString>> filesForTag(const QString &tagName) const;
     QSet<int> commonTagIds(const QList<QString> &paths) const;
 
-    std::optional<QStringList> assignTags
-    (
-        const QList<QString> &paths,
-        const QSet<int> &desired,
-        const std::function<QByteArray(const QString &)> &systemId,
-        const std::function<int(const QString &)> &volumeOf
-    );
+    std::optional<QStringList> assignTags(const QList<QString> &paths, const QSet<int> &desired);
     bool removeFileTags(const QList<QString> &paths);
 
     QList<FileRecord> files() const;
@@ -94,13 +90,9 @@ private:
     bool beginTransaction() const;
     bool endTransaction(bool commit) const;
 
-    bool insertMissingFiles
-    (
-        QSqlQuery &q, const QList<QString> &paths, QStringList &created,
-        const std::function<QByteArray(const QString &)> &systemId,
-        const std::function<int(const QString &)> &volumeOf
-    ) const;
+    bool insertMissingFiles(QSqlQuery &q, const QList<QString> &paths, QStringList &created) const;
     bool syncTags(QSqlQuery &q, const QList<QString> &paths, const QSet<int> &desired) const;
 
     QString m_connectionName = "app_connection";
+    bool m_ownsReadConnection = false;
 };

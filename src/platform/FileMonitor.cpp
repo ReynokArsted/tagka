@@ -35,7 +35,7 @@ FileMonitor::FileMonitor(Storage *db, QObject *parent)
     connect(&resolver_, &MoveResolver::fileDeleted, this, &FileMonitor::fileDeleted);
     connect(&resolver_, &MoveResolver::filePathChanged, this, &FileMonitor::filePathChanged);
 
-    pool_.setMaxThreadCount(2);
+    pool_.setMaxThreadCount(24);
     volumes_.refresh();
     checkFilesState();
     startTimer(3000);
